@@ -1,0 +1,5 @@
+# Local-only secrets — never commit.
+# api/local.settings.json holds the live unlock codes + Square token.
+api/local.settings.json
+local.settings.json
+unlock-codes.md
