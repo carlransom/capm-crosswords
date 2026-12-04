@@ -1,0 +1,1 @@
+{"dependencies":{},"description":"Server-side unlock-code validation for CAPM Crossword Puzzles (Azure Static Web Apps managed functions).","engines":{"node":">=18"},"main":"index.js","name":"capm-crosswords-api","private":true,"type":"commonjs","version":"1.0.0"}
