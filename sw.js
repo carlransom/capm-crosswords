@@ -35,8 +35,10 @@ self.addEventListener("fetch", (event) => {
     // Network-first for page loads so new builds still win; fall back to cache offline.
     event.respondWith(
       fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((cache) => cache.put(req, copy));
+        if (res.ok && !url.pathname.endsWith("thanks.html")) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(req, copy));
+        }
         return res;
       }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match("index.html")))
     );
@@ -45,8 +47,10 @@ self.addEventListener("fetch", (event) => {
   // Cache-first for same-origin assets (icons, manifest).
   event.respondWith(
     caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((cache) => cache.put(req, copy));
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((cache) => cache.put(req, copy));
+      }
       return res;
     }))
   );

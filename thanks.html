@@ -18,6 +18,7 @@
   .codebox{display:flex;gap:10px;align-items:stretch;margin:18px 0 8px}
   .code{flex:1;background:var(--bg);border:1.5px dashed var(--gold);border-radius:10px;padding:14px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:.04em;text-align:center;word-break:break-all}
   button{cursor:pointer;border:0;border-radius:10px;font:inherit;font-weight:700;padding:12px 18px}
+  button:disabled{opacity:.55;cursor:default}
   .copy{background:var(--accent);color:#fff}
   .copy.done{background:var(--good)}
   .back{display:block;width:100%;margin-top:16px;background:var(--gold);color:#fff;text-align:center;text-decoration:none;border-radius:10px;padding:13px 18px;font-weight:700}
@@ -30,37 +31,58 @@
 <main>
   <div class="card">
     <div class="packtag" id="packTag">CAPM Crossword Puzzles</div>
-    <h1>You're in. Here's your unlock code.</h1>
-    <p class="sub" id="packDesc">Your payment went through. Enter this code on the crossword site to unlock your pack.</p>
+    <h1 id="pageTitle">Thanks — checking your payment.</h1>
+    <p class="sub" id="packDesc">Give us a moment while we confirm your payment.</p>
     <div class="codebox">
       <div class="code" id="code">—</div>
-      <button class="copy" id="copyBtn" type="button">Copy</button>
+      <button class="copy" id="copyBtn" type="button" disabled>Copy</button>
     </div>
-    <p class="warn"><strong>Save this code.</strong> This page is the only place it is shown — if you close it, you won't be able to get it back from your receipt.</p>
+    <p class="warn" id="warnText"></p>
     <a class="back" href="./">Back to the puzzles — enter your code there</a>
   </div>
   <p class="foot">CAPM Crossword Puzzles — an independent study aid, not affiliated with PMI.</p>
 </main>
 <script>
-  var PACKS = {
-    pack1:  {name: "Pack 1 — Foundations",        code: "CAPM-P1-7HCCYH"},
-    pack2:  {name: "Pack 2 — Planning & Control", code: "CAPM-P2-74SF6Q"},
-    pack3:  {name: "Pack 3 — People & Risk",      code: "CAPM-P3-RPC4LJ"},
-    bundle: {name: "All 3 Packs — Bundle",        code: "CAPM-BNDL-VVVCI6"}
+  /* No unlock codes live in this page. After Square redirects here, the
+     pack's code is revealed only after the server verifies the payment
+     (GET /api/order-code?pack=…&orderId=…). Without a verifiable order
+     reference the buyer is directed to their Square receipt instead. */
+  var PACK_NAMES = {
+    pack1:  "Pack 1 — Foundations",
+    pack2:  "Pack 2 — Planning & Control",
+    pack3:  "Pack 3 — People & Risk",
+    bundle: "All 3 Packs — Bundle"
   };
   var q = new URLSearchParams(location.search);
-  var pack = PACKS[q.get("pack")] || null;
-  if (pack) {
-    document.getElementById("packTag").textContent = pack.name;
-    document.getElementById("packDesc").textContent = "Your payment for " + pack.name + " went through. Enter this code on the crossword site to unlock it.";
-    document.getElementById("code").textContent = pack.code;
-  } else {
-    document.getElementById("packTag").textContent = "CAPM Crossword Puzzles";
-    document.getElementById("packDesc").textContent = "We couldn't tell which pack this payment was for. Your Square receipt has the pack name — use the code from the pack you bought, or contact us with your order number.";
-    document.getElementById("code").textContent = "No code on this page";
+  var packId = q.get("pack") || "";
+  var orderId = q.get("orderId") || "";
+  var packName = PACK_NAMES[packId] || null;
+
+  var tagEl = document.getElementById("packTag"),
+      titleEl = document.getElementById("pageTitle"),
+      descEl = document.getElementById("packDesc"),
+      codeEl = document.getElementById("code"),
+      copyBtn = document.getElementById("copyBtn"),
+      warnEl = document.getElementById("warnText");
+
+  function showCode(code) {
+    titleEl.textContent = "You're in. Here's your unlock code.";
+    descEl.textContent = "Your payment for " + packName + " went through. Enter this code on the crossword site to unlock it.";
+    codeEl.textContent = code;
+    copyBtn.disabled = false;
+    warnEl.innerHTML = "<strong>Save this code.</strong> This page is the only place it is shown — if you close it, you won't be able to get it back from your receipt.";
   }
-  document.getElementById("copyBtn").addEventListener("click", function () {
-    var btn = this, code = document.getElementById("code").textContent;
+  function showManual(reason) {
+    titleEl.textContent = "Thanks — your payment needs a quick check.";
+    descEl.textContent = reason;
+    codeEl.textContent = "No code on this page";
+    copyBtn.disabled = true;
+    warnEl.innerHTML = "Your Square receipt email has your order number — send it to us and we will reply with your unlock code. You can also enter a code you already have on the crossword site.";
+  }
+
+  copyBtn.addEventListener("click", function () {
+    var btn = this, code = codeEl.textContent;
+    if (!code || code === "—" || code === "No code on this page") return;
     function done() { btn.textContent = "Copied"; btn.classList.add("done"); setTimeout(function(){ btn.textContent = "Copy"; btn.classList.remove("done"); }, 2000); }
     if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code).then(done, done); }
     else {
@@ -69,6 +91,30 @@
       document.body.removeChild(t); done();
     }
   });
+
+  if (!packName) {
+    tagEl.textContent = "CAPM Crossword Puzzles";
+    showManual("We couldn't tell which pack this payment was for. Your Square receipt has the pack name — send us your order number and we will reply with your unlock code.");
+  } else if (!orderId) {
+    tagEl.textContent = packName;
+    showManual("Your payment for " + packName + " went through, but this page couldn't confirm it automatically — the redirect from Square didn't include the order reference. Your Square receipt email has your order number; send it to us and we will reply with your unlock code.");
+  } else {
+    tagEl.textContent = packName;
+    codeEl.textContent = "Verifying…";
+    fetch("/api/order-code?pack=" + encodeURIComponent(packId) + "&orderId=" + encodeURIComponent(orderId))
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (data && data.verified && data.code) { showCode(data.code); }
+        else if (data && data.error === "verification_unavailable") {
+          showManual("Your payment for " + packName + " went through, but automatic verification isn't set up yet. Your Square receipt email has your order number — send it to us and we will reply with your unlock code.");
+        } else {
+          showManual("We couldn't verify this payment yet — it can take a minute for Square to confirm. Wait a moment and refresh this page, or send us your order number from your Square receipt and we will reply with your unlock code.");
+        }
+      })
+      .catch(function () {
+        showManual("We couldn't reach the verification server — check your connection and refresh this page. If it still doesn't work, send us your order number from your Square receipt and we will reply with your unlock code.");
+      });
+  }
 </script>
 </body>
 </html>

@@ -993,15 +993,9 @@
 
     /* ---------- buy panel: purchasing paused (coming soon) + unlock codes ---------- */
     /* Checkout is temporarily disabled — no payment links are used anywhere
-       and every Buy button renders disabled as "Coming soon". The unlock
-       codes below still work exactly as before. */
-    /* code -> pack ids it unlocks (the bundle code unlocks all three) */
-    var UNLOCK_CODES = {
-      "CAPM-P1-7HCCYH":["pack1"],
-      "CAPM-P2-74SF6Q":["pack2"],
-      "CAPM-P3-RPC4LJ":["pack3"],
-      "CAPM-BNDL-VVVCI6":["pack1","pack2","pack3"]
-    };
+       and every Buy button renders disabled as "Coming soon". Unlock codes
+       are checked server-side (POST /api/validate-code); no code values
+       live in this file. */
     var buyOverlay=document.getElementById("buyOverlay");
     var buyItem=null;
     function openBuy(item){
@@ -1035,12 +1029,36 @@
       document.getElementById("buyClose").focus();
     }
     function closeBuy(){ buyOverlay.classList.add("hidden"); }
-    function tryUnlock(){
-      var input=document.getElementById("unlockInput"), msg=document.getElementById("unlockMsg");
+    async function tryUnlock(){
+      var input=document.getElementById("unlockInput"), msg=document.getElementById("unlockMsg"),
+          btn=document.getElementById("unlockBtn");
       var code=(input.value||"").trim().toUpperCase();
-      var packs=UNLOCK_CODES[code];
       msg.classList.remove("hidden","err","ok");
-      if (!packs){
+      if (!code){
+        msg.textContent="Enter your unlock code first.";
+        msg.classList.add("err");
+        return;
+      }
+      btn.disabled=true; btn.textContent="Checking…";
+      msg.textContent="Checking your code…";
+      var packs=null;
+      try {
+        var res=await fetch("/api/validate-code", {
+          method:"POST",
+          headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ code: code })
+        });
+        if (!res.ok) throw new Error("http "+res.status);
+        var data=await res.json();
+        if (data && data.valid && Array.isArray(data.packs)) packs=data.packs;
+      } catch (e) {
+        msg.textContent="Couldn't reach the server — check your connection and try again.";
+        msg.classList.add("err");
+        btn.disabled=false; btn.textContent="Unlock";
+        return;
+      }
+      btn.disabled=false; btn.textContent="Unlock";
+      if (!packs || !packs.length){
         msg.textContent="That code didn't match — check it and try again.";
         msg.classList.add("err");
         return;
